@@ -2,6 +2,8 @@
 
 # Wave Music
 
+**▶ Live: [https://anshuman-tripathi-minato.github.io/Wave-Music/](https://anshuman-tripathi-minato.github.io/Wave-Music/)**: open it, tap *Start a room*, share the link. Nothing to install.
+
 Wave Music takes the audio playing on one device (the **host**) and plays it on many other laptops and phones at the same moment. It has two modes:
 
 | | **Internet mode** (default) | **Wi-Fi mode** |
@@ -29,14 +31,14 @@ Latency is **automatic** in both modes: every device measures how long frames ta
 
 Internet mode is plain static files in `web/`. Browsers allow encryption, Opus and screen-wake only on `https://` pages, so host them on any free static host:
 
-- **GitHub Pages** (included): push this repo to GitHub, open *Settings → Pages*, set *Source* to **GitHub Actions**. The workflow in `.github/workflows/pages.yml` publishes `web/` on every push to `main`. Your link is `https://<user>.github.io/<repo>/`.
+- **GitHub Pages** (included): push this repo to GitHub, open *Settings → Pages*, set *Source* to **GitHub Actions**. The workflow in `.github/workflows/pages.yml` publishes `web/` on every push to `main`. This repo is live at **https://anshuman-tripathi-minato.github.io/Wave-Music/**. For your own fork the link is `https://<user>.github.io/<repo>/`.
 - Or drag the `web/` folder onto Netlify Drop or Cloudflare Pages.
 
 No build step and nothing to configure. Nothing about your sessions is stored anywhere.
 
 ### Use it
 
-1. On the host, open `https://<your site>/` and tap **Start a room**.
+1. On the host, open **https://anshuman-tripathi-minato.github.io/Wave-Music/** and tap **Start a room**.
 2. Pick the source:
    - **Tab / system audio** (desktop Chrome/Edge): choose the tab that plays music and tick *Share tab audio*.
    - **Music file**: any phone or laptop can host songs stored on it.
