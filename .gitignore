@@ -1,0 +1,15 @@
+node_modules/
+.wave-data/
+*.log
+.DS_Store
+
+# Flutter / mobile build outputs
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/ios/Flutter/Generated.xcconfig

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070912">
+  <title>Wave Music · Host</title>
+  <link rel="icon" type="image/png" href="/assets/icon-64.png">
+  <link rel="stylesheet" href="/assets/wave.css">
+  <link rel="stylesheet" href="/host/host.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/host"><img src="/assets/logo-wide.webp" alt="Wave Music"></a>
+    <div class="top-pills">
+      <span class="pill"><span class="dot" id="streamDot"></span><span id="streamText">Not capturing</span></span>
+      <span class="pill"><span id="clientCount">0</span>&nbsp;/&nbsp;<span id="maxClients">20</span> devices</span>
+      <span class="pill mono" id="mbpsPill">0.0 Mbps</span>
+      <span class="pill"><span class="dot" id="serverDot"></span><span id="serverText">Server…</span></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ======================= left column ======================= -->
+    <div class="col">
+      <section class="card stack" id="captureCard">
+        <h2>Capture</h2>
+        <div class="btnrow">
+          <button id="startBtn" class="primary">Start capture</button>
+          <button id="stopBtn" class="danger" disabled>Stop</button>
+        </div>
+        <div id="captureError" class="notice error hidden" role="alert"></div>
+        <p class="tiny muted" id="captureHelp">
+          Pick the <b>Chrome tab</b> playing your music and tick <b>“Share tab audio”</b> (Chrome/Edge on desktop).
+          For whole-system audio on Windows pick <b>Entire screen</b> and tick <b>“Share system audio”</b>.
+        </p>
+        <label class="row"><input type="checkbox" id="suppressLocal" checked> Silence the tab on this laptop (avoids echo)</label>
+        <label class="row"><input type="checkbox" id="playHere"> Also play here, in sync with everyone</label>
+        <div class="meter" aria-label="Level meter">
+          <div class="meter-row"><span>L</span><div class="meter-bar"><i id="meterL"></i></div></div>
+          <div class="meter-row"><span>R</span><div class="meter-bar"><i id="meterR"></i></div></div>
+        </div>
+        <label class="field"><span>Global volume <b id="gvolLabel">100%</b></span>
+          <input type="range" id="globalVolume" min="0" max="150" value="100">
+        </label>
+        <label class="field"><span>Target latency <b id="latLabel">400 ms</b></span>
+          <input type="range" id="latency" min="150" max="2000" step="10" value="400">
+        </label>
+        <div id="latencySuggest" class="notice warn hidden">
+          More than 8 devices: a 600 ms latency gives every device more headroom.
+          <button class="small" id="applySuggest">Use 600 ms</button>
+        </div>
+        <div class="grid2">
+          <label class="field"><span>Global quality tier</span>
+            <select id="globalTier">
+              <option value="auto">Auto (adaptive)</option>
+              <option value="A">A · 48 kHz stereo (1.5 Mbps)</option>
+              <option value="B">B · 48 kHz mono (0.8 Mbps)</option>
+              <option value="C">C · 24 kHz mono (0.4 Mbps)</option>
+            </select>
+          </label>
+          <label class="field"><span>Calibration</span>
+            <button id="calibBtn">Start click track</button>
+          </label>
+        </div>
+        <div class="tiny muted mono" id="captureStats"></div>
+      </section>
+
+      <section class="card stack">
+        <h2>Invite devices</h2>
+        <div class="join">
+          <div id="qr" class="qr" aria-label="QR code to join"></div>
+          <div class="stack">
+            <div class="tiny muted">Same Wi-Fi or hotspot, then open:</div>
+            <a id="joinUrl" class="joinurl mono" target="_blank" rel="noopener">…</a>
+            <div id="altUrls" class="tiny muted mono"></div>
+            <div id="pinInfo" class="tiny hidden"></div>
+            <button class="small" id="copyUrl">Copy link</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card stack">
+        <h2>Network capacity</h2>
+        <div class="capgrid">
+          <div><div class="big mono" id="capTotal">0.0</div><div class="tiny muted">Mbps out (measured)</div></div>
+          <div><div class="big mono" id="capProjected">0.0</div><div class="tiny muted">Mbps planned</div></div>
+          <div><div class="big mono" id="capLimit">40</div><div class="tiny muted" id="capLimitSrc">Mbps budget</div></div>
+          <div><div class="big mono" id="capCpu">0%</div><div class="tiny muted">server CPU</div></div>
+        </div>
+        <div class="field"><span>Load <b id="capLoadLabel">0%</b></span><div class="bar" id="capLoadBar"><i></i></div></div>
+        <div class="tiny muted mono" id="capTiers"></div>
+        <div id="capWarnings" class="notices"></div>
+        <details class="tiny muted">
+          <summary>Capacity guide</summary>
+          <table class="mini">
+            <thead><tr><th>Devices</th><th>Tier A</th><th>Tier B</th><th>Tier C</th><th>Recommended</th></tr></thead>
+            <tbody id="capTable"></tbody>
+          </table>
+          <p>Phone hotspots usually allow 5-10 devices (Windows Mobile Hotspot ~8, iPhone ~5). For 10+ devices use a dual-band router on 5 GHz.</p>
+        </details>
+      </section>
+    </div>
+
+    <!-- ======================= right column ======================= -->
+    <div class="col wide">
+      <section class="card stack">
+        <div class="tablehead">
+          <h2>Devices</h2>
+          <div class="tools">
+            <input type="text" id="filter" placeholder="Filter by name, type, IP…">
+            <select id="sortBy">
+              <option value="worst">Sort: worst first</option>
+              <option value="name">Sort: name</option>
+              <option value="joined">Sort: newest</option>
+              <option value="rtt">Sort: RTT</option>
+              <option value="tier">Sort: tier</option>
+            </select>
+          </div>
+        </div>
+        <div class="bulk">
+          <button class="small" id="muteAll">Mute all</button>
+          <button class="small" id="unmuteAll">Unmute all</button>
+          <span class="bulkvol"><input type="range" id="allVolume" min="0" max="150" value="100"><button class="small" id="setAllVolume">Set all volumes <span id="allVolLabel">100%</span></button></span>
+          <button class="small" id="resyncAll">Resync all</button>
+          <button class="small danger" id="kickAll">Kick all</button>
+        </div>
+        <div class="tablewrap">
+          <table class="devices">
+            <thead>
+              <tr>
+                <th>Device</th><th>Status</th><th>Tier</th><th>RTT</th><th>Buffer</th><th>Rx</th>
+                <th>Drops</th><th>Volume</th><th>Delay</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="deviceRows"></tbody>
+          </table>
+          <div id="emptyDevices" class="empty muted">No devices yet. Scan the QR code on a phone to join.</div>
+        </div>
+      </section>
+
+      <section class="card stack">
+        <h2>Available devices</h2>
+        <p class="tiny muted">Seen before but not connected now. Their name, volume, delay and tier are remembered and restored when they rejoin.</p>
+        <div id="availableList" class="avail"></div>
+      </section>
+    </div>
+  </main>
+  <div id="statsOverlay" class="stats-overlay hidden"></div>
+  <script type="module" src="/host/host.js"></script>
+</body>
+</html>
