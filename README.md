@@ -41,11 +41,26 @@ No build step and nothing to configure. Nothing about your sessions is stored an
 1. On the host, open **https://anshuman-tripathi-minato.github.io/Wave-Music/** and tap **Start a room**.
 2. Pick the source:
    - **Tab / system audio** (desktop Chrome/Edge): choose the tab that plays music and tick *Share tab audio*.
+   - **App / system sound**: everything the computer plays (VLC, the Spotify app, games). See *Sharing VLC and other apps* below.
    - **Music file**: any phone or laptop can host songs stored on it.
    - **Test tone**: for checking sync.
 3. Press **Start**, then share the link (Copy / Share / QR). Each listener opens it on Wi-Fi or mobile data and taps **Join the wave**.
 
 The room link stays the same across reloads, so listeners can bookmark it. **New room** makes a new link, and old links stop working.
+
+### Sharing VLC and other apps
+
+Chrome can only share sound from a **Chrome tab** on Linux and macOS: picking a *Window* or *Entire screen* gives no audio ("To share audio, share a tab instead"). For desktop apps use **App / system sound**:
+
+- **Linux**: Chrome hides the speakers' "Monitor" device, so create a visible one once, in the project folder:
+  ```bash
+  ./scripts/linux-system-sound.sh --install   # adds "Wave - system sound", also after reboots (undo: --remove)
+  ```
+  Then in Wave: **App / system sound → Refresh list → “Wave - system sound” → Start**, and play in VLC. (Without `--install`, the script works while its terminal stays open.)
+- **Windows**: easiest is *Tab / system audio* → **Entire screen** → tick **Share system audio**. Or enable *Stereo Mix* (Sound settings → Recording) and pick it under App / system sound.
+- **macOS**: install BlackHole, send your output to it, and pick it under App / system sound.
+
+The host computer's own speakers keep playing the sound directly, a little ahead of everyone else, so turn them down or use headphones on the host.
 
 ### How it connects (and what it can't do)
 

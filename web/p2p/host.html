@@ -46,16 +46,25 @@
         <div class="seg" role="tablist">
           <button class="on" data-src="tab">Tab / system audio</button>
           <button data-src="file">Music file</button>
+          <button data-src="input">App / system sound</button>
           <button data-src="tone">Test tone</button>
         </div>
         <div id="srcTab" class="stack">
-          <p class="tiny muted">Desktop Chrome or Edge: pick the <b>tab</b> playing music and tick <b>“Share tab audio”</b>. On Windows, <b>Entire screen</b> + <b>“Share system audio”</b> captures everything.</p>
+          <p class="tiny muted">Desktop Chrome or Edge: pick the <b>tab</b> playing music and tick <b>“Share tab audio”</b>. On Windows, <b>Entire screen</b> + <b>“Share system audio”</b> captures everything. For desktop apps like <b>VLC</b> on Linux or Mac, use <b>App / system sound</b>.</p>
           <label class="row"><input type="checkbox" id="suppressLocal" checked> Silence the shared tab on this device</label>
         </div>
         <div id="srcFile" class="stack hidden">
           <input type="file" id="fileInput" accept="audio/*,video/*" multiple>
           <audio id="filePlayer" controls preload="auto"></audio>
           <div class="tiny muted" id="fileName">Works on phones too. Pick one or more songs; they play in order.</div>
+        </div>
+        <div id="srcInput" class="stack hidden">
+          <p class="tiny muted">Sends everything this computer plays: <b>VLC</b>, Spotify app, games… On Linux pick <b>“Wave - system sound”</b> (set up once with <span class="mono">scripts/linux-system-sound.sh</span>). On Windows use “Stereo Mix”, on macOS a loopback device such as BlackHole.</p>
+          <div class="grid2 inputpick">
+            <select id="inputDevice" aria-label="Sound input"><option value="">Loading…</option></select>
+            <button class="small" id="inputRefresh">Refresh list</button>
+          </div>
+          <p class="tiny muted">This computer's speakers still play the sound directly, a little ahead of the others. Lower its volume, or use headphones on it.</p>
         </div>
         <div id="srcTone" class="stack hidden">
           <p class="tiny muted">A soft chord pattern for checking sync and volume on every device.</p>

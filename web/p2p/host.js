@@ -305,8 +305,53 @@ for (const b of document.querySelectorAll('.seg button')) {
     $('srcTab').classList.toggle('hidden', source !== 'tab');
     $('srcFile').classList.toggle('hidden', source !== 'file');
     $('srcTone').classList.toggle('hidden', source !== 'tone');
+    $('srcInput').classList.toggle('hidden', source !== 'input');
+    if (source === 'input') listInputs();
   });
 }
+
+// ------------------------------------------------------------------ app / system sound (input devices)
+
+const isLoopback = (label) => /system sound|monitor|stereo mix|what u hear|blackhole|soundflower|vb-audio|cable output/i.test(label);
+
+/** Fill the input picker. Labels need microphone permission once, so ask for it when they are blank. */
+async function listInputs(askPermission = true) {
+  const sel = $('inputDevice');
+  if (!navigator.mediaDevices?.enumerateDevices) { sel.innerHTML = '<option value="">Not supported here</option>'; return; }
+  let devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  if (askPermission && devs.length && devs.every((d) => !d.label)) {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => t.stop());
+      devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+    } catch {
+      sel.innerHTML = '<option value="">Allow microphone access to list devices</option>';
+      return;
+    }
+  }
+  // Loopback ("Monitor of …") devices first: they carry what the computer plays.
+  devs.sort((a, b) => Number(isLoopback(b.label)) - Number(isLoopback(a.label)));
+  const savedId = store.get('wave.p2p.input', '');
+  sel.innerHTML = '';
+  for (const d of devs) {
+    const o = document.createElement('option');
+    o.value = d.deviceId;
+    o.textContent = (isLoopback(d.label) ? '🔊 ' : '🎤 ') + (d.label || 'Input device');
+    sel.appendChild(o);
+  }
+  if (!devs.length) sel.innerHTML = '<option value="">No input devices found</option>';
+  else sel.value = devs.some((d) => d.deviceId === savedId) ? savedId : devs[0].deviceId;
+  if (devs.length && !devs.some((d) => isLoopback(d.label))) {
+    showError(/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+      ? 'Chrome on Linux hides your speakers’ output. Run this once in a terminal, in the Wave Music folder: ./scripts/linux-system-sound.sh --install  then press “Refresh list” and pick “Wave - system sound”.'
+      : 'No system-sound device found, so only microphones are listed. Windows: enable “Stereo Mix” in Sound settings → Recording. macOS: install BlackHole and route your output to it.');
+  } else {
+    hideError();
+  }
+}
+$('inputRefresh').addEventListener('click', () => listInputs());
+$('inputDevice').addEventListener('change', () => store.set('wave.p2p.input', $('inputDevice').value));
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (source === 'input' && !capture) listInputs(false); });
 if (!navigator.mediaDevices?.getDisplayMedia) {
   // Phones and tablets cannot share tab audio: start on the file source.
   document.querySelector('.seg button[data-src="file"]').click();
@@ -365,6 +410,27 @@ async function start() {
       track.addEventListener('ended', () => stop('Sharing ended (the tab was closed or you clicked “Stop sharing”).'));
       cleanup = () => stream.getTracks().forEach((t) => t.stop());
       $('captureStats').textContent = `Capturing: ${track.label || 'tab audio'}`;
+    } else if (source === 'input') {
+      const deviceId = $('inputDevice').value;
+      if (!deviceId) return showError('Choose a sound device first (on Linux: “Monitor of …”).');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: { exact: deviceId }, channelCount: { ideal: 2 }, sampleRate: { ideal: 48000 },
+          echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+        },
+      });
+      await ensureContext();
+      const track = stream.getAudioTracks()[0];
+      input = ctx.createMediaStreamSource(stream);
+      track.addEventListener('ended', () => stop('The sound device was disconnected.'));
+      cleanup = () => stream.getTracks().forEach((t) => t.stop());
+      store.set('wave.p2p.input', deviceId);
+      $('captureStats').textContent = `Capturing: ${track.label || 'sound device'}`;
+      // The computer's own speakers already play this sound: don't add a second, delayed copy.
+      if (isLoopback(track.label) && $('playHere').checked) {
+        $('playHere').checked = false;
+        addNote('“Also play on this device” was turned off: this computer already plays the sound itself.');
+      }
     } else if (source === 'file') {
       const el = $('filePlayer');
       if (!el.src) return showError('Choose a music file first.');
@@ -447,7 +513,9 @@ async function pickTabAudio() {
   for (const v of stream.getVideoTracks()) v.stop();
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach((t) => t.stop());
-    showError('No audio was shared. Start again, choose the TAB that plays music and tick “Share tab audio”.');
+    showError(/Linux|Mac OS X/.test(navigator.userAgent) && !/Android|iPhone|iPad/.test(navigator.userAgent)
+      ? 'No audio was shared. On Linux and Mac, Chrome shares sound only from a Chrome TAB (not a window or the screen). For VLC or other apps, choose “App / system sound” instead.'
+      : 'No audio was shared. Start again, choose the TAB that plays music and tick “Share tab audio”.');
     return null;
   }
   return stream;
