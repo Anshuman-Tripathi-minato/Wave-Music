@@ -36,6 +36,8 @@ Internet mode is plain static files in `web/`. Browsers allow encryption, Opus a
 
 No build step and nothing to configure. Nothing about your sessions is stored anywhere.
 
+**After every push**, check *Actions → Deploy Wave Music to GitHub Pages* for a green ✅. If a run is red because of a GitHub hiccup ("Fetching artifact metadata failed"), open **that newest run** and press **Re-run all jobs**. Re-running an older run publishes the older version. Browsers cache the site for up to 10 minutes, so reload with **Ctrl + Shift + R**.
+
 ### Use it
 
 1. On the host, open **https://anshuman-tripathi-minato.github.io/Wave-Music/** and tap **Start a room**.
@@ -56,7 +58,13 @@ Chrome can only share sound from a **Chrome tab** on Linux and macOS: picking a 
   ```bash
   ./scripts/linux-system-sound.sh --install   # adds "Wave - system sound", also after reboots (undo: --remove)
   ```
-  Then in Wave: **App / system sound → Refresh list → “Wave - system sound” → Start**, and play in VLC. (Without `--install`, the script works while its terminal stays open.)
+  Then in Wave:
+  1. Click **App / system sound** (not *Tab / system audio*).
+  2. Allow the **microphone** prompt. Chrome needs it to list sound devices, and nothing is recorded from the mic.
+  3. Click **Refresh list**, pick **🔊 Wave - system sound**, then press **Start**.
+  4. Play the video in VLC. The **L / R level bars** move when sound is going out.
+
+  Without `--install`, the script works only while its terminal stays open. Check it is running with `systemctl --user status wave-system-sound`.
 - **Windows**: easiest is *Tab / system audio* → **Entire screen** → tick **Share system audio**. Or enable *Stereo Mix* (Sound settings → Recording) and pick it under App / system sound.
 - **macOS**: install BlackHole, send your output to it, and pick it under App / system sound.
 
@@ -185,6 +193,9 @@ Click **Start click track**. Every device then hears a click once per second ins
 | **App killed in the background (Android)** | In the app: Settings → *Keep playing in the background* (battery exemption). Xiaomi/Redmi/POCO: Autostart on, Battery saver "No restrictions". Oppo/Realme/OnePlus: allow background activity, lock the app in Recents. Vivo/iQOO: allow high background power use. Samsung: add to "Never sleeping apps". See dontkillmyapp.com. |
 | **Internet mode: "could not connect directly"** | That device's network blocks peer-to-peer links (strict carrier NAT, office/school Wi-Fi). Put it on Wi-Fi or another network, or add a TURN server (see Internet mode). |
 | **Internet mode: "Waiting for the host"** | The host page isn't open or has no internet. Relays can also be blocked on some school/office networks. |
+| **Internet mode: VLC / app sound not sent ("No audio was shared")** | On Linux and macOS, Chrome's Window/Entire screen picker never carries sound. Use **App / system sound** with "Wave - system sound" (Linux, `./scripts/linux-system-sound.sh --install`) or BlackHole (macOS). |
+| **Internet mode: "Wave - system sound" missing from the list** | Run the script above, then **Refresh list**. Allow the microphone prompt, or Chrome hides device names. |
+| **Internet mode: new buttons/fixes not showing on the live site** | The last deploy failed or isn't finished (see *Put the pages online once*), or the browser cached the old page: **Ctrl + Shift + R**. |
 | **Internet mode: link opens but says incomplete** | Some chat apps cut the `#r=…` part. Share with the Copy button or the QR code. |
 | **"Room full"** | Raise `--max-clients` or kick idle devices. |
 | **Port 3000 in use** | `npm start -- --port 3100` |
