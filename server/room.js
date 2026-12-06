@@ -20,6 +20,7 @@ import {
 } from '../web/shared/protocol.js';
 import { downmixToMono, Decimator2 } from '../web/shared/dsp.js';
 import { TierSelector } from '../web/shared/tiers.js';
+import { LatencyController } from '../web/shared/latency.js';
 import { SendQueue } from './sendqueue.js';
 import { TokenBucket, FailureLimiter } from './ratelimit.js';
 import { isLoopback, cleanAddr, deviceTypeFromUA, hotspotHints } from './net.js';
@@ -54,7 +55,9 @@ export class Room {
       globalTier: null, // null = auto
       calibration: false,
       startedAt: 0,
+      autoLatency: cfg.autoLatency !== false,
     };
+    this.latencyCtl = new LatencyController({ initialMs: cfg.latencyMs });
     this.decimator = new Decimator2();
     this.monoScratch = new Int16Array(4800);
     this.metrics = {
@@ -321,12 +324,15 @@ export class Room {
         break;
       }
       case 'set_latency': {
-        const l = clampNum(msg.latencyMs, LIMITS.latencyMin, LIMITS.latencyMax, this.state.targetLatencyMs);
-        this.state.targetLatencyMs = Math.round(l);
-        this.broadcastControl({ type: 'set_latency', latencyMs: this.state.targetLatencyMs });
-        this.log.info('target latency', { ms: this.state.targetLatencyMs });
+        const l = clampNum(msg.latencyMs, LIMITS.latencyAutoMin, LIMITS.latencyMax, this.state.targetLatencyMs);
+        this.state.autoLatency = false; // a manual choice wins until auto is switched back on
+        this.applyLatency(Math.round(l), 'manual');
         break;
       }
+      case 'set_auto_latency':
+        this.state.autoLatency = !!msg.on;
+        this.latencyCtl.current = this.state.targetLatencyMs;
+        break;
       case 'resync':
         target(msg.deviceId, (c) => c && this.send(c.conn, { type: 'resync' }));
         break;
@@ -390,6 +396,17 @@ export class Room {
     this.send(c.conn, { type: 'kick', reason: 'Removed by the host.' });
     this.log.info('kicked', { deviceId: c.deviceId, name: c.name });
     this.closeConn(c.conn, 4003, 'kicked');
+  }
+
+  applyLatency(ms, why) {
+    if (ms === this.state.targetLatencyMs) return;
+    this.state.targetLatencyMs = ms;
+    this.latencyCtl.current = ms;
+    // Frames buffered for the old latency become "late" at once when it drops;
+    // that is not a bad link, so tier adaptation ignores the next few seconds.
+    this.latencyChangedAt = Date.now();
+    this.broadcastControl({ type: 'set_latency', latencyMs: ms });
+    this.log.info('target latency', { ms, why });
   }
 
   broadcastControl(obj) {
@@ -509,6 +526,7 @@ export class Room {
       syncErrorMs: clampNum(msg.syncErrorMs, -10000, 10000, 0),
       playing: !!msg.playing,
       state: cleanString(msg.state, 20),
+      transitP98Ms: Number.isFinite(msg.transitP98Ms) ? clampNum(msg.transitP98Ms, 0, 5000, null) : null,
     };
     const prev = c.stats;
     c.prevStats = prev;
@@ -529,6 +547,7 @@ export class Room {
       rttMs: s.rttMs,
     };
     c.lastReport = report;
+    if (now - (this.latencyChangedAt || 0) < 3000) return;
     c.lastClass = TierSelector.classify(report);
     if (c.forcedTier !== null || this.state.globalTier !== null) return;
     const next = c.selector.update(report, now, (t) => this.canAfford(c, t));
@@ -599,6 +618,16 @@ export class Room {
       this.metrics.cleanSince = now;
     }
 
+    // Auto latency: the smallest shared delay the slowest device can still meet.
+    if (this.state.autoLatency && this.state.streaming) {
+      const transits = [];
+      for (const c of this.clients.values()) {
+        if (c.stats && Date.now() - c.lastStatsAt < 4000 && c.stats.transitP98Ms !== null) transits.push(c.stats.transitP98Ms);
+      }
+      const next = this.latencyCtl.update(transits, Date.now());
+      if (next !== null) this.applyLatency(next, 'auto');
+    }
+
     // Host stopped sending frames without saying so (tab closed, capture ended).
     if (this.state.streaming && this.host && Date.now() - this.state.lastFrameAt > 3000 && this.state.lastFrameAt) {
       this.setStreaming(false, 'paused');
@@ -634,7 +663,7 @@ export class Room {
       warnings.push({ level: 'warn', text: `${this.clients.size} devices on a hotspot that typically allows ~${hotspotMax}. Use a router for more.` });
     }
     for (const h of hints) warnings.push({ level: 'info', text: h.text });
-    const suggestLatencyMs = this.clients.size > LIMITS.manyClientsThreshold && this.state.targetLatencyMs < LIMITS.latencyManyClients ? LIMITS.latencyManyClients : null;
+    const suggestLatencyMs = !this.state.autoLatency && this.clients.size > LIMITS.manyClientsThreshold && this.state.targetLatencyMs < LIMITS.latencyManyClients ? LIMITS.latencyManyClients : null;
     return {
       totalMbps, projectedMbps, limitMbps: limit,
       limitSource: this.cfg.uplinkMbps ? 'configured' : this.metrics.learnedLimitMbps ? 'measured' : 'default',
@@ -650,12 +679,14 @@ export class Room {
     const online = [...this.clients.values()].map((c) => {
       const s = c.stats || {};
       const fresh = c.lastStatsAt && Date.now() - c.lastStatsAt < 4000;
-      const buffering = !fresh || !s.playing || (this.state.streaming && s.bufferMs < target * 0.5);
+      // A small buffer is normal at low latency; only an (almost) empty one is "buffering".
+      const buffering = !fresh || !s.playing || (this.state.streaming && s.bufferMs < 15);
       return {
         deviceId: c.deviceId, name: c.name, type: c.type, app: c.app, ip: c.ip,
         status: buffering && this.state.streaming ? 'buffering' : 'connected',
         tier: tierName(c.tier), forcedTier: c.forcedTier === null ? 'auto' : tierName(c.forcedTier),
-        rttMs: s.rttMs ?? null, bufferMs: s.bufferMs ?? null, bufferHealth: s.bufferMs != null ? Math.min(1, s.bufferMs / target) : null,
+        rttMs: s.rttMs ?? null, bufferMs: s.bufferMs ?? null, bufferHealth: s.bufferMs != null ? Math.min(1, s.bufferMs / Math.max(40, target * 0.5)) : null,
+        transitP98Ms: s.transitP98Ms ?? null,
         rxKbps: s.rxKbps ?? null, txKbps: c.txKbps, droppedFrames: s.droppedFrames ?? 0, serverDrops: c.serverDrops,
         underruns: s.underruns ?? 0, jitterMs: s.jitterMs ?? null, offsetMs: s.offsetMs ?? null,
         outputLatencyMs: s.outputLatencyMs ?? null, syncErrorMs: s.syncErrorMs ?? null,
@@ -677,14 +708,14 @@ export class Room {
     const { online, offline } = this.deviceList();
     this.send(this.host, {
       type: 'device_list', serverTime: serverNow(), devices: online, available: offline,
-      stream: { state: this.streamStateName(), seq: this.state.seq, targetLatencyMs: this.state.targetLatencyMs, globalTier: this.state.globalTier === null ? 'auto' : tierName(this.state.globalTier), calibration: this.state.calibration },
+      stream: { state: this.streamStateName(), seq: this.state.seq, targetLatencyMs: this.state.targetLatencyMs, globalTier: this.state.globalTier === null ? 'auto' : tierName(this.state.globalTier), calibration: this.state.calibration, autoLatency: this.state.autoLatency },
       capacity: this.capacity(),
     });
   }
 
   /** Snapshot for /api/stats (load-test tool). */
   snapshot() {
-    return { ...this.capacity(), devices: this.deviceList().online, stream: this.streamStateName(), seq: this.state.seq };
+    return { ...this.capacity(), devices: this.deviceList().online, stream: this.streamStateName(), seq: this.state.seq, targetLatencyMs: this.state.targetLatencyMs, autoLatency: this.state.autoLatency };
   }
 
   shutdown() {

@@ -4,6 +4,7 @@
 import { WaveConnection, getDeviceId } from '/shared/connection.js';
 import { WavePlayer, createAudioContext } from '/shared/player.js';
 import { encodeFrame, FRAME_MS, tierWireKbps, LIMITS } from '/shared/protocol.js';
+import { CaptureStamper } from '/shared/stamper.js';
 
 const $ = (id) => document.getElementById(id);
 const debug = new URLSearchParams(location.search).has('debug');
@@ -45,11 +46,7 @@ hostConn.start();
 // ------------------------------------------------------------------ capture
 
 let capture = null; // { stream, ctx, node, gain, track }
-let seqBase = 0;
-let anchor = null;
-let lagMin = Infinity;
-let lagBaseline = null;
-let lagCount = 0;
+const stamper = new CaptureStamper(() => hostConn.serverNow());
 let framesSent = 0;
 let framesDroppedLocal = 0;
 let calibration = false;
@@ -106,8 +103,7 @@ async function startCapture() {
     node.port.onmessage = (e) => onBlock(e.data);
     audio.addEventListener('ended', () => stopCapture('Sharing ended (the tab was closed or you clicked “Stop sharing”).'));
     capture = { stream, ctx, node, gain, track: audio };
-    anchor = null;
-    lagBaseline = null;
+    stamper.reset();
     hostConn.send({ type: 'stream_state', state: 'live' });
     $('startBtn').disabled = true;
     $('stopBtn').disabled = false;
@@ -141,48 +137,15 @@ function stopCapture(message) {
   renderStream();
 }
 
-/**
- * Timestamp a captured block. Timestamps advance exactly 20 ms per block (the
- * audio clock is the reference), anchored to the server clock when capture
- * starts. A slow slew keeps them aligned with the server clock if the sound
- * card clock drifts: the minimum observed lag over 2 s windows must stay put.
- */
-function stamp(index) {
-  const now = hostConn.serverNow();
-  if (!anchor) {
-    anchor = { server: now - FRAME_MS - (capture.ctx.baseLatency || 0) * 1000, index };
-    // seq derived from time keeps increasing across restarts and page reloads.
-    seqBase = (Math.floor(anchor.server / FRAME_MS) - index) >>> 0;
-    lagBaseline = null;
-    lagMin = Infinity;
-    lagCount = 0;
-  }
-  const ts = anchor.server + (index - anchor.index) * FRAME_MS;
-  const lag = now - ts;
-  if (lag > 1500 || lag < -50) {
-    // The page was frozen or the clock jumped: start a fresh timeline.
-    anchor = null;
-    return stamp(index);
-  }
-  lagMin = Math.min(lagMin, lag);
-  if (++lagCount >= 100) {
-    if (lagBaseline === null) lagBaseline = lagMin;
-    else anchor.server += Math.max(-2, Math.min(2, lagMin - lagBaseline));
-    lagMin = Infinity;
-    lagCount = 0;
-  }
-  return ts;
-}
-
 function onBlock({ pcm, index, peakL, peakR }) {
   if (!capture) return;
   lastPeak = [Math.max(peakL, lastPeak[0] * 0.85), Math.max(peakR, lastPeak[1] * 0.85)];
   if (!hostConn.synced) return;
-  const ts = stamp(index);
+  const { seq, captureTimeMs: ts } = stamper.stamp(index, (capture.ctx.baseLatency || 0) * 1000);
   const samples = new Int16Array(pcm);
   if (calibration) writeClicks(samples, ts);
   if (hostConn.bufferedAmount > 512 * 1024) { framesDroppedLocal++; return; }
-  const frame = encodeFrame({ tier: 0, seq: (seqBase + index) >>> 0, captureTimeMs: ts, channels: 2, sampleRate: 48000, payload: samples });
+  const frame = encodeFrame({ tier: 0, seq, captureTimeMs: ts, channels: 2, sampleRate: 48000, payload: samples });
   if (hostConn.sendBinary(frame)) framesSent++;
 }
 
@@ -229,7 +192,11 @@ $('globalVolume').addEventListener('input', () => {
   if (capture) capture.gain.gain.setTargetAtTime(v, capture.ctx.currentTime, 0.03);
 });
 $('latency').addEventListener('input', () => { $('latLabel').textContent = `${$('latency').value} ms`; });
-$('latency').addEventListener('change', () => hostConn.send({ type: 'set_latency', latencyMs: Number($('latency').value) }));
+$('latency').addEventListener('change', () => {
+  $('autoLatency').checked = false; // moving the slider switches to manual
+  hostConn.send({ type: 'set_latency', latencyMs: Number($('latency').value) });
+});
+$('autoLatency').addEventListener('change', () => hostConn.send({ type: 'set_auto_latency', on: $('autoLatency').checked }));
 $('applySuggest').addEventListener('click', () => {
   $('latency').value = LIMITS.latencyManyClients;
   $('latLabel').textContent = `${LIMITS.latencyManyClients} ms`;
@@ -345,6 +312,7 @@ function renderCapacity() {
     box.appendChild(d);
   }
   $('latencySuggest').classList.toggle('hidden', !c.suggestLatencyMs);
+  if (document.activeElement !== $('autoLatency')) $('autoLatency').checked = !!serverState.stream?.autoLatency;
   if (document.activeElement !== $('latency') && serverState.stream?.targetLatencyMs) {
     $('latency').value = serverState.stream.targetLatencyMs;
     $('latLabel').textContent = `${serverState.stream.targetLatencyMs} ms`;
@@ -451,7 +419,7 @@ function updateRow({ tr, el }, d, isWorst) {
   const stCls = d.status === 'connected' ? (d.health === 'bad' || d.health === 'severe' ? 'warn' : 'ok') : d.status === 'buffering' ? 'warn' : 'bad';
   el.dot.className = `dot ${stCls}`;
   el.st.textContent = d.struggling ? 'struggling' : d.status;
-  el.sync.textContent = d.syncErrorMs != null ? `sync ${d.syncErrorMs >= 0 ? '+' : ''}${d.syncErrorMs} ms · out ${d.outputLatencyMs ?? '–'} ms` : '';
+  el.sync.textContent = d.syncErrorMs != null ? `sync ${d.syncErrorMs >= 0 ? '+' : ''}${d.syncErrorMs} ms · out ${d.outputLatencyMs ?? '–'} ms · transit ${d.transitP98Ms != null ? Math.round(d.transitP98Ms) : '–'} ms` : '';
   el.tb.textContent = d.tier;
   el.tb.className = `badge tb t${d.tier}`;
   if (document.activeElement !== el.tiersel) el.tiersel.value = d.forcedTier;

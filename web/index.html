@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070912">
+  <title>Wave Music</title>
+  <link rel="icon" type="image/png" href="assets/icon-64.png">
+  <link rel="stylesheet" href="assets/wave.css">
+  <link rel="stylesheet" href="client/client.css">
+  <link rel="stylesheet" href="p2p/p2p.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero"><img src="assets/logo-wide.webp" alt="Wave Music" class="logo"></header>
+    <section class="card stack">
+      <h2>Play music on every device, in sync</h2>
+      <p class="tiny">One device plays the music; every phone and laptop that opens your link plays it at the same moment. Works over Wi-Fi or mobile data: no shared network, no account, no app.</p>
+      <a class="btn primary big" id="hostBtn" href="p2p/host.html">Start a room (host)</a>
+      <p class="muted tiny">Listening? Open the link or scan the QR code from the host instead.</p>
+    </section>
+    <footer class="muted tiny center">Wave Music</footer>
+  </main>
+  <script>
+    // A shared room link that landed here (e.g. a trimmed URL) still works.
+    if (/[#&]r=/.test(location.hash)) location.replace('p2p/join.html' + location.hash);
+  </script>
+</body>
+</html>

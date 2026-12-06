@@ -16,7 +16,7 @@ export const FRAME_MS = 20;
 
 export const FrameType = Object.freeze({
   PCM16: 1,
-  OPUS: 2, // reserved: see docs/DESIGN.md "Why Tier C is PCM, not Opus"
+  OPUS: 2, // internet (peer-to-peer) mode: Opus via WebCodecs, tier OPUS_TIER
 });
 
 export const TIERS = Object.freeze([
@@ -25,6 +25,9 @@ export const TIERS = Object.freeze([
   Object.freeze({ id: 2, name: 'C', label: '24 kHz mono PCM', sampleRate: 24000, channels: 1 }),
 ]);
 export const TIER_IDS = TIERS.map((t) => t.id);
+/** Opus tier used by the internet (peer-to-peer) mode; not part of the Wi-Fi PCM ladder. */
+export const OPUS_TIER = 3;
+export const OPUS_INFO = Object.freeze({ id: 3, name: 'O', label: 'Opus 96 kbps stereo', sampleRate: 48000, channels: 2, kbps: 96 });
 export const LOWEST_TIER = 2;
 export const HIGHEST_TIER = 0;
 
@@ -32,6 +35,7 @@ const ALLOWED_RATES = new Set([16000, 22050, 24000, 32000, 44100, 48000]);
 export const MAX_FRAME_SAMPLES = 4800; // 100 ms at 48 kHz per channel
 
 export function tierName(id) {
+  if (id === OPUS_TIER) return OPUS_INFO.name;
   return TIERS[id] ? TIERS[id].name : '?';
 }
 
@@ -100,7 +104,7 @@ export function parseFrame(input) {
   const channels = dv.getUint16(14, true);
   const sampleRate = dv.getUint32(16, true);
   if (type !== FrameType.PCM16 && type !== FrameType.OPUS) throw new FrameError('bad type');
-  if (tier > LOWEST_TIER) throw new FrameError('bad tier');
+  if (type === FrameType.OPUS ? tier !== OPUS_TIER : tier > LOWEST_TIER) throw new FrameError('bad tier');
   if (!Number.isFinite(captureTimeMs) || captureTimeMs < 0) throw new FrameError('bad time');
   if (channels < 1 || channels > 2) throw new FrameError('bad channels');
   if (!ALLOWED_RATES.has(sampleRate)) throw new FrameError('bad rate');
@@ -137,7 +141,7 @@ const CONTROL_TYPES = new Set([
   'hello', 'welcome', 'clock_ping', 'clock_pong', 'device_list', 'set_volume', 'set_mute',
   'set_delay', 'set_latency', 'set_tier', 'set_global_tier', 'kick', 'stream_state', 'stats',
   'resync', 'forget_device', 'rename', 'error', 'room_full', 'host_stats', 'capacity',
-  'calibration', 'set_master_volume', 'bye',
+  'calibration', 'set_master_volume', 'bye', 'set_auto_latency', 'ping', 'pong',
 ]);
 
 /** Parse a JSON control message defensively. Returns the object or null. */
@@ -165,6 +169,7 @@ export function cleanString(v, maxLen, fallback = '') {
 
 export const LIMITS = Object.freeze({
   latencyMin: 150,
+  latencyAutoMin: 60,
   latencyMax: 2000,
   latencyDefault: 400,
   latencyManyClients: 600,

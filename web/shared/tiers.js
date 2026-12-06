@@ -2,7 +2,7 @@
 // Tier ids: 0 = A (best), 1 = B, 2 = C (lightest). "Downgrade" = id + 1.
 //
 // Rules
-//  - Bad report: drop rate > 2 %, any underrun, buffer < 40 % of target, or RTT > 250 ms.
+//  - Bad report: drop rate > 2 %, any underrun, buffer < min(40 % of target, 25 ms), or RTT > 250 ms.
 //  - Downgrade after 2 consecutive bad reports, or immediately on a severe
 //    report (drop rate > 20 %), but never twice within `minDwellMs`.
 //  - Upgrade only after `upgradeAfterMs` of continuous good reports
@@ -35,10 +35,14 @@ export class TierSelector {
   }
 
   static classify({ dropRate = 0, underruns = 0, bufferMs, targetMs, rttMs = 0 }) {
-    const bufRatio = targetMs > 0 && Number.isFinite(bufferMs) ? bufferMs / targetMs : 1;
+    // With auto (low) latency a small buffer is normal, so "low" is judged
+    // against an absolute floor as well as against the target.
+    const buf = Number.isFinite(bufferMs) ? bufferMs : Infinity;
+    const lowBuf = targetMs > 0 && buf < Math.min(0.4 * targetMs, 25);
+    const healthyBuf = !(targetMs > 0) || buf >= Math.min(0.7 * targetMs, 40);
     if (dropRate > 0.2) return 'severe';
-    if (dropRate > 0.02 || underruns > 0 || bufRatio < 0.4 || rttMs > 250) return 'bad';
-    if (dropRate === 0 && bufRatio >= 0.7 && rttMs < 120) return 'good';
+    if (dropRate > 0.02 || underruns > 0 || lowBuf || rttMs > 250) return 'bad';
+    if (dropRate === 0 && healthyBuf && rttMs < 120) return 'good';
     return 'ok';
   }
 

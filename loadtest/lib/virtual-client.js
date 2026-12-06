@@ -9,6 +9,7 @@ import { ClockEstimator, nextPingDelayMs } from '../../web/shared/clock.js';
 import { JitterBuffer } from '../../web/shared/jitter.js';
 import { parseFrame } from '../../web/shared/protocol.js';
 import { SimLink } from './sim-net.js';
+import { TransitTracker } from '../../web/shared/latency.js';
 
 let counter = 0;
 
@@ -34,6 +35,7 @@ export class VirtualClient {
     this.kicked = false;
     this.stats = { frames: 0, lateAtPlay: 0, played: 0, firstSeq: null, lastSeq: null, bytes: 0, bufferSamples: [], pings: 0 };
     this.timers = new Set();
+    this.transit = new TransitTracker();
   }
 
   local(trueMs = performance.now()) { return trueMs * (1 + this.drift) + this.clockOffset; }
@@ -127,6 +129,7 @@ export class VirtualClient {
     f.durationMs = (f.samplesPerChannel / f.sampleRate) * 1000;
     f.playAtMs = f.captureTimeMs + this.targetLatencyMs;
     if (!this.clock.synced) { this.jb.insert(f, -Infinity); return; }
+    this.transit.add(this.serverNow() - f.captureTimeMs);
     this.jb.insert(f, this.serverNow());
   }
 
@@ -172,6 +175,7 @@ export class VirtualClient {
       droppedFrames: this.dropped(), underruns: this.stats.lateAtPlay, rttMs: this.clock.rtt,
       offsetMs: this.clock.offset, jitterMs: this.clock.jitter, outputLatencyMs: 0,
       rxKbps: 0, tier: this.tier, framesReceived: this.stats.frames, playing: true,
+      transitP98Ms: this.transit.percentile(0.98),
     }));
   }
 

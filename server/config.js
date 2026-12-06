@@ -16,6 +16,7 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
     pin: env.WAVE_PIN || '',
     maxClients: 20,
     latencyMs: 400,
+    autoLatency: true,
     uplinkMbps: 0, // 0 = unknown: learn it from measurements, assume 40 until then
     debug: false,
     quiet: false,
@@ -34,7 +35,8 @@ export function parseArgs(argv = process.argv.slice(2), env = process.env) {
       case '--https-port': cfg.httpsPort = int(next(), 'https-port', 1, 65535); break;
       case '--pin': cfg.pin = String(next() || ''); break;
       case '--max-clients': cfg.maxClients = int(next(), 'max-clients', 1, 200); break;
-      case '--latency': cfg.latencyMs = int(next(), 'latency', 150, 2000); break;
+      case '--latency': cfg.latencyMs = int(next(), 'latency', 60, 2000); break;
+      case '--fixed-latency': cfg.autoLatency = false; break;
       case '--uplink-mbps': cfg.uplinkMbps = int(next(), 'uplink-mbps', 1, 10000); break;
       case '--data-dir': cfg.dataDir = path.resolve(next()); break;
       case '--bind': cfg.host = String(next()); break;
@@ -67,7 +69,9 @@ export const HELP = `Wave Music server
   --https-port N       HTTPS port (default 3443)
   --pin CODE           Require a room PIN to join
   --max-clients N      Admission limit (default 20)
-  --latency MS         Initial target latency 150-2000 (default 400)
+  --latency MS         Starting target latency 60-2000 (default 400; auto mode then
+                       lowers it to what the slowest device needs)
+  --fixed-latency      Keep the latency fixed (turn auto latency off)
   --uplink-mbps N      Known usable Wi-Fi throughput, for the capacity panel
   --data-dir DIR       Where remembered devices are stored (default ./.wave-data)
   --no-mdns            Do not advertise _wavemusic._tcp

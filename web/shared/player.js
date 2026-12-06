@@ -19,6 +19,7 @@ import { parseFrame, pcmView, LIMITS } from './protocol.js';
 import { JitterBuffer } from './jitter.js';
 import { DriftController } from './drift.js';
 import { applyFade } from './dsp.js';
+import { TransitTracker } from './latency.js';
 
 const LOOKAHEAD_MS = 220;
 const FADE_MS = 4;
@@ -41,6 +42,7 @@ export class WavePlayer extends EventTarget {
     this.scheduled = []; // { src, start, end, frame }
     this.mapOffset = null; // smoothed (ctxTime*1000 - perfTime) in ms
     this.stats = { late: 0, underruns: 0, resyncs: 0, framesReceived: 0, invalid: 0 };
+    this.transit = new TransitTracker();
     this.lastFrameAt = 0;
     this.currentTier = null;
     this.running = false;
@@ -81,7 +83,7 @@ export class WavePlayer extends EventTarget {
   }
 
   setLatency(ms) {
-    this.targetLatencyMs = Math.max(LIMITS.latencyMin, Math.min(LIMITS.latencyMax, Number(ms) || LIMITS.latencyDefault));
+    this.targetLatencyMs = Math.max(LIMITS.latencyAutoMin, Math.min(LIMITS.latencyMax, Number(ms) || LIMITS.latencyDefault));
     this.retime();
   }
 
@@ -121,10 +123,22 @@ export class WavePlayer extends EventTarget {
       this.stats.invalid++;
       return;
     }
+    this.ingest(f);
+  }
+
+  /**
+   * Add an already-parsed frame: { seq, tier, captureTimeMs, channels,
+   * sampleRate, samplesPerChannel } plus either `payload` (Int16 PCM bytes)
+   * or `f32` (one Float32Array per channel, e.g. from an Opus decoder).
+   */
+  ingest(f) {
     this.stats.framesReceived++;
     this.lastFrameAt = performance.now();
     f.durationMs = (f.samplesPerChannel / f.sampleRate) * 1000;
     f.playAtMs = this.playAtFor(f.captureTimeMs);
+    // How long after capture this frame could be heard at the earliest
+    // (arrival + this device's output pipeline): drives auto latency.
+    if (this.conn.synced) this.transit.add(this.conn.serverNow() - f.captureTimeMs + this.outputLeadMs());
     if (!this.conn.synced) {
       // Prebuffer while the first 8 clock rounds complete.
       this.jb.insert(f, -Infinity);
@@ -167,6 +181,16 @@ export class WavePlayer extends EventTarget {
     if (Number.isFinite(ol) && ol > 0) return ol * 1000;
     const bl = this.ctx.baseLatency;
     return Number.isFinite(bl) ? bl * 1000 : 0;
+  }
+
+  /**
+   * How far ahead of "now at the speaker" audio must be scheduled: the
+   * AudioContext renders ahead of what is audible (output buffers, Bluetooth).
+   */
+  outputLeadMs() {
+    if (this.mapOffset === null || this.ctx.state !== 'running') return this.outputLatencyMs() + 5;
+    const audibleCtxMs = performance.now() + this.mapOffset;
+    return Math.max(0, this.ctx.currentTime * 1000 - audibleCtxMs) + 5;
   }
 
   serverToCtx(serverMs) {
@@ -255,10 +279,11 @@ export class WavePlayer extends EventTarget {
     const n = frame.samplesPerChannel;
     const ch = frame.channels;
     const buf = this.ctx.createBuffer(ch, n, frame.sampleRate);
-    const pcm = pcmView(frame.payload);
+    const pcm = frame.f32 ? null : pcmView(frame.payload);
     for (let c = 0; c < ch; c++) {
       const out = buf.getChannelData(c);
-      for (let i = 0, j = c; i < n; i++, j += ch) out[i] = pcm[j] / 32768;
+      if (frame.f32) out.set(frame.f32[c].subarray(0, n));
+      else for (let i = 0, j = c; i < n; i++, j += ch) out[i] = pcm[j] / 32768;
       const ramp = full ? n : Math.round((FADE_MS / 1000) * frame.sampleRate);
       if (fadeIn) applyFade(out, ramp, true);
       if (fadeOut) applyFade(out, ramp, false);
@@ -321,6 +346,8 @@ export class WavePlayer extends EventTarget {
       outputLatencyMs: Math.round(this.outputLatencyMs()),
       playing: this.running && performance.now() - this.lastFrameAt < 1000 && this.cursor !== null,
       tier: this.currentTier,
+      transitP98Ms: this.transit.percentile(0.98),
+      targetLatencyMs: this.targetLatencyMs,
     };
   }
 }
@@ -358,12 +385,16 @@ export function unlockIOSAudio() {
   }
 }
 
-/** Create and resume an AudioContext; must be called inside a user gesture. */
-export async function createAudioContext() {
+/**
+ * Create and resume an AudioContext; must be called inside a user gesture.
+ * 'interactive' keeps the output pipeline short (low latency). The extra
+ * lead a device still needs is measured and folded into auto latency.
+ */
+export async function createAudioContext(latencyHint = 'interactive') {
   const AC = window.AudioContext || window.webkitAudioContext;
   let ctx;
   try {
-    ctx = new AC({ sampleRate: 48000, latencyHint: 'playback' });
+    ctx = new AC({ sampleRate: 48000, latencyHint });
   } catch {
     ctx = new AC();
   }

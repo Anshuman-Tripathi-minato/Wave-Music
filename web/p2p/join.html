@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070912">
+  <meta name="referrer" content="no-referrer">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Wave Music">
+  <title>Wave Music</title>
+  <link rel="icon" type="image/png" href="../assets/icon-64.png">
+  <link rel="apple-touch-icon" href="../assets/icon-192.png">
+  <link rel="stylesheet" href="../assets/wave.css">
+  <link rel="stylesheet" href="../client/client.css">
+  <link rel="stylesheet" href="p2p.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <img src="../assets/logo-wide.webp" alt="Wave Music" class="logo">
+    </header>
+
+    <section id="badLink" class="card stack hidden">
+      <div class="notice error">This link is incomplete. Ask the host to share the room link again (it ends with <span class="mono">#r=…</span>).</div>
+    </section>
+
+    <section id="joinView" class="card stack">
+      <label class="field"><span>Your device name</span>
+        <input id="nameInput" type="text" maxlength="40" autocomplete="nickname" placeholder="e.g. Kitchen phone">
+      </label>
+      <button id="joinBtn" class="primary big">Join the wave</button>
+      <div id="joinError" class="notice error hidden" role="alert"></div>
+      <p class="muted tiny">Works on Wi-Fi or mobile data. Tap Join to enable sound, and keep this page open.</p>
+    </section>
+
+    <section id="playView" class="stack hidden">
+      <div class="card stack">
+        <div class="statusline">
+          <span class="pill"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></span>
+          <span class="badge" id="codecBadge" title="Audio format">–</span>
+        </div>
+        <div class="namebox">
+          <div class="muted tiny">Playing as</div>
+          <div id="deviceName" class="devname">–</div>
+        </div>
+        <div class="viz" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <label class="field"><span>Volume <b id="volLabel">100%</b></span>
+          <input id="volume" type="range" min="0" max="150" value="100">
+        </label>
+        <div class="field"><span>Buffer health <b id="bufLabel">–</b></span>
+          <div class="bar" id="bufBar"><i></i></div>
+        </div>
+        <div class="row2">
+          <button id="muteBtn">Mute</button>
+          <button id="statsBtn">Stats</button>
+          <button id="leaveBtn" class="danger">Leave</button>
+        </div>
+        <div id="notices" class="notices"></div>
+      </div>
+
+      <div class="card stack hidden" id="calibCard">
+        <h2>Calibration</h2>
+        <p class="tiny">The host is playing a click every second. Tap the button <b>in time with the clicks</b> you hear (8 taps). Wave adjusts this device's delay.</p>
+        <button id="tapBtn" class="primary big">Tap with the click</button>
+        <div class="muted tiny" id="calibStatus">0 / 8 taps</div>
+      </div>
+
+      <p class="muted tiny center" id="wakeNote">Keep the screen on for the best sync.</p>
+    </section>
+
+    <footer class="muted tiny center">Wave Music · direct device-to-device audio</footer>
+  </main>
+  <div id="statsOverlay" class="stats-overlay hidden"></div>
+  <script type="module" src="join.js"></script>
+</body>
+</html>

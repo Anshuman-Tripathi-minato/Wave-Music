@@ -106,7 +106,7 @@ A real browser was also checked: headless Chrome joined as a web client against 
 
 ## 6. Known limits and decisions
 
-- **Why Tier C is PCM, not Opus.** Web clients on plain `http://` LAN addresses are not a secure context, so WebCodecs (the only built-in Opus decoder for raw frames) isn't available. A WASM decoder would add size and CPU on low-end phones. 24 kHz mono PCM (394 kbps) is decodable everywhere and still a quarter of Tier A. Frame `type 2` is reserved for Opus, so a future Tier D (Opus 64 to 128 kbps, for native apps and HTTPS clients) can be added without a protocol change.
+- **Why Wi-Fi mode's Tier C is PCM, not Opus.** Web clients on plain `http://` LAN addresses are not a secure context, so WebCodecs (the only built-in Opus decoder for raw frames) isn't available. A WASM decoder would add size and CPU on low-end phones. 24 kHz mono PCM (394 kbps) is decodable everywhere and still a quarter of Tier A. Internet mode is always `https://`, so it uses Opus (frame `type 2`, tier id 3) through WebCodecs.
 - **Host capture** needs desktop Chrome or Edge (`getDisplayMedia` with audio). macOS can only share tab audio, not system audio.
 - **Background web playback** depends on the browser: mobile browsers may pause pages with the screen off. The native apps don't have this problem.
 - **iOS web** respects the ring/silent switch unless media is playing. Wave plays a silent `<audio>` loop during Join and sets `navigator.audioSession.type = 'playback'` where supported.
@@ -114,3 +114,64 @@ A real browser was also checked: headless Chrome joined as a web client against 
 - **Single host** per server. A second host dashboard takes over and the first one is told so.
 - **The host dashboard must be opened from localhost** (or with `--allow-remote-host` and the room PIN), because capture needs a secure context and the host has full control of the room.
 - **Mobile code** was written against Flutter 3.29+, Oboe 1.9 and iOS 13+. The C++ engine was compiled and its timeline logic tested on the dev machine against Oboe API stubs. The Dart, Kotlin and Swift layers need a device build (`mobile/setup.sh`) before use.
+
+## 7. Auto latency (both modes)
+
+A fixed 400 ms buffer was safe but felt slow. Now every device measures, for each frame:
+
+```
+transit = (host-clock now when the frame arrives and is decoded) − hostCaptureTime + outputLead
+outputLead = AudioContext.currentTime − (the ctx time now at the speaker, from getOutputTimestamp) + 5 ms
+```
+
+`outputLead` matters: a frame is only usable if it can still be scheduled *ahead of* `currentTime`. On Linux/Pulse or Bluetooth that lead alone can be 70 to 200 ms. Each device reports the p98 of its last 500 transits. The host (Wi-Fi mode: the server) runs `LatencyController` (`web/shared/latency.js`):
+
+- `need = ceil10(max over devices of transitP98 + 35 ms)`, clamped to 60 to 2000 ms.
+- If `need` is above the current latency, it is raised at once (+10 ms headroom). Devices hear a short gap of silence and no drops.
+- If `need` is below, then after 4 s of steady data the *first* convergence is one jump (one short skip just after joining). After that, decreases are 15 ms steps every 3 s after 8 s below. The drift controller slews them in with no skip.
+- In Wi-Fi mode the server ignores tier adaptation for 3 s after any latency change, so a one-off reshuffle of late frames doesn't downgrade anyone.
+
+Web players now use `latencyHint: 'interactive'` (shorter output buffers). Whatever lead remains is measured and included above, so a device with a long pipeline raises the shared latency instead of glitching.
+
+Measured: Wi-Fi mode load test, 10 clients, 15 ms jitter, 0.1 % loss: latency settles at 90 to 100 ms (was 400), skew p99 3.9 ms, drops 0.17 %. Internet mode, headless Chrome, 3 listeners: 130 to 140 ms, of which about 70 ms is headless Chrome's own audio output. Clock error < 0.2 ms, 0 drops after warm-up.
+
+## 8. Internet mode (serverless P2P)
+
+Goal: devices on *any* network (mixed Wi-Fi and mobile data), with no server and no database run by the user.
+
+**Pages.** `web/p2p/host.html` and `join.html` are static files with relative imports, so they work from any path (GitHub Pages subfolder included). They reuse `shared/` (clock, jitter buffer, drift, player, stamper, latency) and the capture worklet.
+
+**Signaling** (`p2p/mqtt.js`, `p2p/signal.js`). A room is `{id, secret}`, carried in the link's `#fragment`, which is never sent over HTTP. Each device connects to three public MQTT-over-WSS brokers at once (QoS 0, a hand-written 3.1.1 client, no dependency) and subscribes to `wavemusic/v1/<base64url(sha256(id:secret))[0..18]>`. Every message is JSON, AES-GCM encrypted with `sha256("wave-key:"+secret)` under a random 96-bit IV, and carries `from`, `to`, a message id (de-duplicated across brokers) and a timestamp (replays older than 10 min are dropped). Flow:
+
+```
+listener --hello{name, deviceId}-->  (every 3 s until an offer arrives; at once on host-online)
+host     --offer{sdp}-->             (full ICE gathered: "vanilla" ICE, one message each way)
+listener --answer{sdp}-->
+```
+
+ICE gathering stops at "complete", or 300 ms after the first public (srflx) candidate, or after 2.5 s, so a dead STUN server can't stall joining. A link that isn't up 15 s (listener) / 20 s (host) after the offer is reported as "blocked by this network" and retried.
+
+**Transport.** The host opens three data channels per listener:
+
+| channel | mode | carries |
+|--|--|--|
+| `audio` | unordered, `maxRetransmits: 0` | bundles `[u8 n]([u16 len][frame])×n`: the new frame **and the previous one** |
+| `sync` | unordered, no retransmit | clock pings `{p: t0}` → `{p, h: hostNow}` |
+| `ctl` | reliable, ordered | hello/welcome, stats (1/s), latency, volume, mute, delay, calibration, kick |
+
+Retransmits are pointless for audio that is due in 100 ms. Sending each frame twice, in consecutive packets, hides any single lost packet for +96 kbps. A listener whose channel backs up (more than 24 KB queued) gets frames skipped and counted, and nobody else is affected: one `RTCDataChannel` per listener, never awaited.
+
+**Clock.** The host's clock is `performance.timeOrigin + performance.now()`. Listeners run the same `ClockEstimator` over the `sync` channel (t1 = t2 = host receive time). Headless Chrome measures < 0.2 ms error against the true common clock.
+
+**Encode once.** The host's capture worklet produces 20 ms Int16 blocks. `CaptureStamper` timestamps them on the host clock. One `AudioEncoder` (Opus, 48 kHz stereo, 96 kbps default, complexity 7, in-band FEC) encodes each block once. The resulting frame (same 20-byte header as Wi-Fi mode, `type 2`, tier 3) is bundled once and the same bytes are sent to every listener. Chunk timestamps are `seq × 20 000 µs`, so encoder output maps back to capture times. Decoder output timestamps in Chrome follow its own running count, so listeners match decoded output to inputs **in decode order**. Opus's 312-sample look-ahead (6.5 ms, measured by the E2E test) is added to the uncompressed paths' timestamps, so the host's own "play here" and PCM listeners line up with Opus listeners.
+
+**Fallbacks.** A listener without an Opus `AudioDecoder` (older Safari) gets 24 kHz mono PCM, built once per frame only while such a listener exists. A host without `AudioEncoder` sends that PCM to everyone.
+
+**Capacity.** Host upload is about 200 kbps per listener (96 kbps × 2 for redundancy + headers), so 20 listeners need about 4 Mbps up. That is fine on most Wi-Fi and 4G/5G. Each listener gets its own DTLS/SCTP stack on the host, so CPU grows linearly but is small (encryption of 50 packets/s per listener).
+
+**Known limits.**
+- **No TURN.** Symmetric-NAT carriers and strict firewalls fail. This is reported honestly and a TURN server can be added via `localStorage['wave.iceServers']`.
+- **Public brokers** are best-effort. Three are used in parallel, and once connected, devices don't need them at all.
+- **The host page must stay open.** Phones as hosts: keep the screen on.
+- **Native apps** speak only Wi-Fi mode for now (a WebRTC plugin would be needed).
+

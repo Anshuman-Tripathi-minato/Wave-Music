@@ -218,6 +218,7 @@ function sendStats() {
       `rtt       ${c.rtt.toFixed(1)} ms  jitter ${c.jitter.toFixed(1)} ms`,
       `offset    ${c.offset.toFixed(1)} ms`,
       `buffer    ${s.bufferMs} ms / target ${targetLatency} ms`,
+      `transit   p98 ${s.transitP98Ms ?? '–'} ms`,
       `sync err  ${s.syncErrorMs} ms  rate ${((s.rate - 1) * 1e6).toFixed(0)} ppm`,
       `out lat   ${s.outputLatencyMs} ms  ctx ${ctx?.sampleRate} Hz ${ctx?.state}`,
       `delay     ${player.delayMs} ms`,
@@ -250,14 +251,15 @@ function renderStatus(snap) {
     else if (streamState === 'paused' || streamState === 'stopped') text = 'Host paused the music';
     else if (streamState === 'server_stopping') { text = 'Host server stopped'; cls = 'bad'; }
     else if (!conn.synced) text = 'Syncing clock…';
-    else if (s && s.playing && s.bufferMs > targetLatency * 0.5) { text = 'In sync'; cls = 'ok'; }
+    else if (s && s.playing && s.bufferMs > 10) { text = 'In sync'; cls = 'ok'; }
     else text = 'Buffering…';
   }
   $('statusText').textContent = text;
   $('statusDot').className = `dot ${cls}`;
   document.querySelector('.viz').classList.toggle('live', cls === 'ok' && !player?.muted);
   if (s) {
-    const health = Math.min(1, s.bufferMs / targetLatency);
+    // At low latency a small buffer is healthy: judge it against an absolute floor.
+    const health = Math.min(1, s.bufferMs / Math.max(40, targetLatency * 0.5));
     const bar = $('bufBar');
     bar.firstElementChild.style.width = `${Math.round(health * 100)}%`;
     bar.className = `bar ${health > 0.7 ? 'ok' : health > 0.4 ? 'warn' : 'bad'}`;

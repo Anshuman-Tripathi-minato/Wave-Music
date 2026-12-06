@@ -8,6 +8,7 @@
 | Load | `npm run loadtest -- --clients 5\|10\|20` | Per-client drops and buffer, inter-client skew, server CPU/RSS/Mbps. **Pass:** 10 clients → skew p99 < 30 ms, drops < 0.5 %, CPU avg < 30 % |
 | Load, harsh | `npm run loadtest -- --clients 20 --jitter 40 --loss 0.5 --target-latency 600 --duration 120` | Many devices on a poor network |
 | Chaos | `npm run chaos` | 5 clients joining/leaving repeatedly, one throttled to 200 kbps, one frozen. **Pass:** the stable clients see no extra drops, skew stays tight, the bad clients are contained |
+| Internet mode E2E | `npm run e2e:p2p -- --listeners 3` | Real headless Chrome, real public relays + STUN, static file serving only. Opus delay constant, relay handshake, direct WebRTC link, clock error, Opus decode path, auto latency convergence, drops after warm-up. **Pass:** all listeners "In sync" on Opus, clock error < 2 ms, latency within −15/+40 ms of need, drops < 0.5 % |
 | Mobile | `cd mobile && flutter test` | Dart clock estimator, header parsing, address parsing |
 
 Run all of these before every release. CI suggestion: `npm test && npm run loadtest -- --clients 10 --duration 20 && npm run chaos -- --duration 20`.
@@ -41,3 +42,25 @@ Run all of these before every release. CI suggestion: `npm test && npm run loadt
 | 20 | Battery: 30 min playing, screen off | Note % drop per device (target < 8 %/30 min on the apps) |
 
 **Record per run:** dashboard screenshot at 0/10/30 min (drops, underruns, buffer health, tier per device), server CPU, total Mbps, plus any audible issue with a timestamp.
+
+## 3. Manual: internet mode
+
+**Setup:** deploy `web/` to GitHub Pages (README). Host: desktop Chrome on home Wi-Fi. Listeners: 2 phones on **mobile data** (different carriers if possible), 1 phone on the same Wi-Fi, 1 laptop on a different Wi-Fi (e.g. a café or a phone hotspot).
+
+| # | Step | Expected |
+|--|--|--|
+| 1 | Open `https://<site>/`, tap **Start a room**, Test tone, Start | Relays pill green (1–3 relays), link + QR shown |
+| 2 | Each listener opens the link, taps Join | Within ~5 s "In sync", host table shows each with *same network* / *internet* and a delay |
+| 3 | Listen to all devices side by side | Plucks line up (no audible echo between phones) |
+| 4 | Watch *Latency* on the host | Drops from 250 ms to roughly the slowest *Delay to device* + 35 ms within ~10 s |
+| 5 | Switch to Tab audio, share a music tab | Music plays everywhere; one short gap at the switch |
+| 6 | Turn one phone's mobile data off for 10 s, then on | It shows "Reconnecting…", then rejoins by itself; others unaffected |
+| 7 | Reload the host page and Start again | Listeners reconnect by themselves within ~5 s (same link) |
+| 8 | Kick one phone | It shows "removed by the host" and can't rejoin until the host reloads |
+| 9 | Phone host: open the site on a phone, Music file, pick a song, Start | Laptop and other phones play it in sync |
+| 10 | Calibration: Start click track, tap along on a phone | Delay set, clicks line up |
+| 11 | Old iPhone Safari (no Opus decoder) joins | Badge "PCM", plays in sync with the Opus devices |
+| 12 | A listener on a strict corporate/carrier network | After ~15 s it shows "cannot connect directly…", host lists it as could not connect; no effect on others |
+
+Record per device: link type, *Delay to device*, buffer, drops after 5 min, and whether it stayed in sync by ear.
+

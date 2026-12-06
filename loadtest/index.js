@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Wave Music load test.
 //
-//   npm run loadtest -- --clients 10 [--duration 30] [--latency 5] [--jitter 10]
+//   npm run loadtest -- --clients 10 [--duration 30] [--latency 5] [--jitter 10] [--fixed]
 //                       [--loss 0.2] [--target-latency 400] [--tier auto|A|B|C]
 //                       [--url http://127.0.0.1:3000]   (use a running server
 //                       instead of spawning one; CPU is then that server's)
@@ -17,7 +17,7 @@ import { VirtualClient } from './lib/virtual-client.js';
 import { computeSkew, summarize, table, f0, f1, f2, parseCli } from './lib/report.js';
 
 const opt = parseCli(process.argv.slice(2), {
-  clients: 10, duration: 30, warmup: 5, latency: 5, jitter: 10, loss: 0, targetLatency: 400, tier: 'auto', url: '', verbose: false, json: false,
+  clients: 10, duration: 30, warmup: 15, fixed: false, latency: 5, jitter: 10, loss: 0, targetLatency: 400, tier: 'auto', url: '', verbose: false, json: false,
 });
 
 const PASS = { skewMs: 30, dropPct: 0.5, cpuPct: 30 };
@@ -30,7 +30,7 @@ async function main() {
     const base = String(opt.url).replace(/\/$/, '');
     server = { base, wsUrl: base.replace(/^http/, 'ws') + '/ws', stop: async () => {} };
   } else {
-    server = await startServer({ port: freePort(), maxClients: Math.max(20, n + 5), latencyMs: opt.targetLatency, verbose: opt.verbose });
+    server = await startServer({ port: freePort(), maxClients: Math.max(20, n + 5), latencyMs: opt.targetLatency, verbose: opt.verbose, extraArgs: opt.fixed ? ['--fixed-latency'] : [] });
   }
 
   const host = new VirtualHost(server.wsUrl);
@@ -56,6 +56,7 @@ async function main() {
   const cpu = [];
   const mbps = [];
   const rss = [];
+  const lat = [];
   const t0 = Date.now();
   process.stdout.write('\n  measuring');
   while (Date.now() - t0 < opt.duration * 1000) {
@@ -66,6 +67,7 @@ async function main() {
       cpu.push(s.cpuPercent);
       mbps.push(s.totalMbps);
       rss.push(s.rssMB);
+      lat.push(s.targetLatencyMs);
     } catch { /* remote server without /api/stats access */ }
     // Keep the skew log bounded.
     if (skewLog.size > 20000) for (const k of [...skewLog.keys()].slice(0, 5000)) skewLog.delete(k);
@@ -105,6 +107,7 @@ async function main() {
   server CPU         avg ${f1(cpuS.avg)} %   max ${f1(cpuS.max)} %   (one core = 100 %)
   server memory      avg ${f0(rssS.avg)} MB  max ${f0(rssS.max)} MB
   outgoing           avg ${f1(mbpsS.avg)} Mbps   max ${f1(mbpsS.max)} Mbps
+  target latency     ${lat.length ? `${Math.min(...lat)}-${Math.max(...lat)} ms during measurement` : '-'} (${opt.fixed ? 'fixed' : 'auto'})
   host frames sent   ${host.sent}
 `);
 

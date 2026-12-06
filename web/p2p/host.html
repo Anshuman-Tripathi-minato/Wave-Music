@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070912">
+  <meta name="referrer" content="no-referrer">
+  <title>Wave Music · Host (internet)</title>
+  <link rel="icon" type="image/png" href="../assets/icon-64.png">
+  <link rel="stylesheet" href="../assets/wave.css">
+  <link rel="stylesheet" href="../host/host.css">
+  <link rel="stylesheet" href="p2p.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./host.html"><img src="../assets/logo-wide.webp" alt="Wave Music"></a>
+    <div class="top-pills">
+      <span class="pill"><span class="dot" id="streamDot"></span><span id="streamText">Not playing</span></span>
+      <span class="pill"><span id="peerCount">0</span>&nbsp;/&nbsp;20 devices</span>
+      <span class="pill mono" id="upPill" title="Upload used by this device">0 kbps up</span>
+      <span class="pill" title="Public relays used only to introduce devices"><span class="dot" id="relayDot"></span><span id="relayText">Relays…</span></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div class="col">
+      <section class="card stack">
+        <h2>Invite devices</h2>
+        <div class="join">
+          <div id="qr" class="qr" aria-label="QR code to join"></div>
+          <div class="stack">
+            <div class="tiny muted">Any network: Wi-Fi, mobile data, hotspot. Open on each device:</div>
+            <a id="joinUrl" class="joinurl mono" target="_blank" rel="noopener">…</a>
+            <div class="btnrow">
+              <button class="small" id="copyUrl">Copy link</button>
+              <button class="small" id="shareUrl">Share…</button>
+              <button class="small" id="newRoom" title="Old links stop working">New room</button>
+            </div>
+          </div>
+        </div>
+        <p class="tiny muted">Anyone with this link can listen. The link holds the room key; the public relays only see encrypted handshakes, and audio goes straight from this device to each listener.</p>
+      </section>
+
+      <section class="card stack">
+        <h2>Source</h2>
+        <div class="seg" role="tablist">
+          <button class="on" data-src="tab">Tab / system audio</button>
+          <button data-src="file">Music file</button>
+          <button data-src="tone">Test tone</button>
+        </div>
+        <div id="srcTab" class="stack">
+          <p class="tiny muted">Desktop Chrome or Edge: pick the <b>tab</b> playing music and tick <b>“Share tab audio”</b>. On Windows, <b>Entire screen</b> + <b>“Share system audio”</b> captures everything.</p>
+          <label class="row"><input type="checkbox" id="suppressLocal" checked> Silence the shared tab on this device</label>
+        </div>
+        <div id="srcFile" class="stack hidden">
+          <input type="file" id="fileInput" accept="audio/*,video/*" multiple>
+          <audio id="filePlayer" controls preload="auto"></audio>
+          <div class="tiny muted" id="fileName">Works on phones too. Pick one or more songs; they play in order.</div>
+        </div>
+        <div id="srcTone" class="stack hidden">
+          <p class="tiny muted">A soft chord pattern for checking sync and volume on every device.</p>
+        </div>
+        <div class="btnrow">
+          <button id="startBtn" class="primary">Start</button>
+          <button id="stopBtn" class="danger" disabled>Stop</button>
+        </div>
+        <div id="captureError" class="notice error hidden" role="alert"></div>
+        <label class="row"><input type="checkbox" id="playHere" checked> Also play on this device, in sync</label>
+        <div class="meter" aria-label="Level meter">
+          <div class="meter-row"><span>L</span><div class="meter-bar"><i id="meterL"></i></div></div>
+          <div class="meter-row"><span>R</span><div class="meter-bar"><i id="meterR"></i></div></div>
+        </div>
+        <div class="tiny muted mono" id="captureStats"></div>
+      </section>
+
+      <section class="card stack">
+        <h2>Sound</h2>
+        <label class="field"><span>Global volume <b id="gvolLabel">100%</b></span>
+          <input type="range" id="globalVolume" min="0" max="150" value="100">
+        </label>
+        <label class="field"><span>Latency <b id="latLabel">250 ms</b></span>
+          <input type="range" id="latency" min="60" max="2000" step="10" value="250">
+        </label>
+        <label class="row"><input type="checkbox" id="autoLatency" checked> Auto: lowest delay the slowest device can keep up with</label>
+        <div class="grid2">
+          <label class="field"><span>Quality</span>
+            <select id="bitrate">
+              <option value="64000">Opus 64 kbps</option>
+              <option value="96000" selected>Opus 96 kbps</option>
+              <option value="128000">Opus 128 kbps</option>
+            </select>
+          </label>
+          <label class="field"><span>Calibration</span>
+            <button id="calibBtn">Start click track</button>
+          </label>
+        </div>
+      </section>
+    </div>
+
+    <div class="col wide">
+      <section class="card stack">
+        <div class="tablehead">
+          <h2>Devices</h2>
+          <div class="bulk">
+            <button class="small" id="muteAll">Mute all</button>
+            <button class="small" id="unmuteAll">Unmute all</button>
+            <button class="small" id="resyncAll">Resync all</button>
+          </div>
+        </div>
+        <div class="tablewrap">
+          <table class="devices">
+            <thead>
+              <tr><th>Device</th><th>Status</th><th>Link</th><th>Delay to device</th><th>Buffer</th><th>Codec</th><th>Drops</th><th>Volume</th><th>Offset</th><th></th></tr>
+            </thead>
+            <tbody id="peerRows"></tbody>
+          </table>
+          <div id="emptyPeers" class="empty muted">No devices yet. Share the link or let them scan the QR code.</div>
+        </div>
+        <div id="peerNotes" class="notices"></div>
+      </section>
+
+      <section class="card stack">
+        <h2>How it works</h2>
+        <ul class="tiny muted howto">
+          <li>No Wave server and no database: this page is static. Free public relays only pass the encrypted “hello” between devices; then each device connects <b>directly</b> to this one (WebRTC) and the music never touches a relay.</li>
+          <li>Audio is compressed once (Opus) and the same packets go to every device. Each device plays a frame at <i>capture time + latency</i> on a clock shared with this device, so they stay in step.</li>
+          <li>Auto latency follows the slowest device: same Wi-Fi is usually 60–100 ms, mobile data 120–250 ms.</li>
+          <li>Keep this tab open. Some strict mobile carriers and office networks block direct connections; those devices are reported here.</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="host.js"></script>
+</body>
+</html>

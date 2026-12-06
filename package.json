@@ -1,7 +1,7 @@
 {
   "name": "wave-music",
   "version": "1.0.0",
-  "description": "Wave Music: capture audio on a host laptop and play it in tight sync on many laptops and phones over the same Wi-Fi or hotspot.",
+  "description": "Wave Music: capture audio on one device and play it in tight sync on many laptops and phones, over the internet (peer-to-peer, no server) or the same Wi-Fi.",
   "type": "module",
   "main": "server/index.js",
   "bin": {
@@ -13,7 +13,9 @@
     "start:https": "node server/index.js --https",
     "test": "node --test \"test/*.test.js\"",
     "loadtest": "node loadtest/index.js",
-    "chaos": "node loadtest/chaos.js"
+    "chaos": "node loadtest/chaos.js",
+    "e2e:p2p": "node loadtest/p2p-e2e.js",
+    "vendor": "node scripts/bundle-qrcode.mjs"
   },
   "engines": {
     "node": ">=18.17"

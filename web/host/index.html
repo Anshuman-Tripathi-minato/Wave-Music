@@ -44,8 +44,9 @@
           <input type="range" id="globalVolume" min="0" max="150" value="100">
         </label>
         <label class="field"><span>Target latency <b id="latLabel">400 ms</b></span>
-          <input type="range" id="latency" min="150" max="2000" step="10" value="400">
+          <input type="range" id="latency" min="60" max="2000" step="10" value="400">
         </label>
+        <label class="row"><input type="checkbox" id="autoLatency" checked> Auto latency: lowest delay the slowest device can keep up with</label>
         <div id="latencySuggest" class="notice warn hidden">
           More than 8 devices: a 600 ms latency gives every device more headroom.
           <button class="small" id="applySuggest">Use 600 ms</button>
@@ -76,6 +77,7 @@
             <div id="altUrls" class="tiny muted mono"></div>
             <div id="pinInfo" class="tiny hidden"></div>
             <button class="small" id="copyUrl">Copy link</button>
+            <div class="tiny muted">Devices on other networks or mobile data? Use <a href="/p2p/host.html">internet mode</a> (no shared Wi-Fi needed).</div>
           </div>
         </div>
       </section>
